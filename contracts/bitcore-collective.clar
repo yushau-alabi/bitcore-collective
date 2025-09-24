@@ -329,3 +329,82 @@
     )
   )
 )
+
+;; Execute Approved Proposal - Implement community decisions
+;; @dev Executes proposals that meet approval criteria after voting period
+;; @param proposal-id: Proposal to execute
+;; @returns (ok true) on successful execution
+(define-public (execute-proposal (proposal-id uint))
+  (begin
+    (try! (check-initialized))
+    (try! (validate-proposal-id proposal-id))
+
+    (let (
+        (proposal (unwrap! (map-get? proposals proposal-id) err-proposal-not-found))
+        (contract-balance (stx-get-balance (as-contract tx-sender)))
+      )
+      (asserts! (not (get executed proposal)) err-unauthorized)
+      (asserts! (>= stacks-block-height (get expires-at proposal))
+        err-proposal-expired
+      )
+      (asserts! (> (get yes-votes proposal) (get no-votes proposal))
+        err-unauthorized
+      )
+      (asserts! (>= contract-balance (get amount proposal))
+        err-insufficient-balance
+      )
+
+      ;; Execute approved proposal - transfer funds
+      (try! (as-contract (stx-transfer? (get amount proposal) (as-contract tx-sender)
+        (get target proposal)
+      )))
+
+      ;; Mark proposal as executed
+      (map-set proposals proposal-id (merge proposal { executed: true }))
+      (ok true)
+    )
+  )
+)
+
+;; READ-ONLY QUERY FUNCTIONS
+
+;; Get Token Balance - Check voting power
+;; @param account: Principal to query
+;; @returns (ok uint) with token balance
+(define-read-only (get-balance (account principal))
+  (ok (default-to u0 (map-get? balances account)))
+)
+
+;; Get Total Supply - Protocol statistics
+;; @returns (ok uint) with total token supply
+(define-read-only (get-total-supply)
+  (ok (var-get total-supply))
+)
+
+;; Get Proposal Details - View governance proposals
+;; @param proposal-id: Proposal to query
+;; @returns (ok (optional {...})) with proposal data
+(define-read-only (get-proposal (proposal-id uint))
+  (ok (map-get? proposals proposal-id))
+)
+
+;; Get Deposit Information - Check user deposit status
+;; @param account: Principal to query
+;; @returns (ok (optional {...})) with deposit details
+(define-read-only (get-deposit-info (account principal))
+  (ok (map-get? deposits account))
+)
+
+;; Get Vote Record - Verify voting history
+;; @param proposal-id: Target proposal
+;; @param voter: Voting principal
+;; @returns (ok (optional bool)) with vote cast
+(define-read-only (get-vote
+    (proposal-id uint)
+    (voter principal)
+  )
+  (ok (map-get? votes {
+    proposal-id: proposal-id,
+    voter: voter,
+  }))
+)
